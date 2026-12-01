@@ -44,7 +44,6 @@ LIB_DEPENDS=	libzstd.so:archivers/zstd \
 		libgraphite2.so:graphics/graphite2 \
 		liblcms2.so:graphics/lcms2 \
 		libcdr-0.1.so:graphics/libcdr01 \
-		libepoxy.so:graphics/libepoxy \
 		libetonyek-0.1.so:graphics/libetonyek01 \
 		libfreehand-0.1.so:graphics/libfreehand \
 		libwpg-0.3.so:graphics/libwpg03 \
@@ -89,7 +88,6 @@ LIB_DEPENDS=	libzstd.so:archivers/zstd \
 		librdf.so:textproc/redland \
 		libZXing.so:textproc/zxing-cpp \
 		libfontconfig.so:x11-fonts/fontconfig \
-		libxcb-icccm.so:x11/xcb-util-wm \
 		libserf-1.so:www/serf
 #		libargon2.so:security/libargon2 \
 LIB_DEPENDS+=	${LIB_DEPENDS_${ARCH}}
@@ -99,8 +97,7 @@ LIB_DEPENDS_i386=	libunwind.so:devel/libunwind
 LIB_DEPENDS_powerpc64=		libunwind.so:devel/libunwind
 LIB_DEPENDS_powerpc64le=	libunwind.so:devel/libunwind
 
-RUN_DEPENDS=	xdg-open:devel/xdg-utils \
-		${LOCALBASE}/share/fonts/Caladea/Caladea-Bold.ttf:x11-fonts/crosextrafonts-caladea-ttf \
+RUN_DEPENDS=	${LOCALBASE}/share/fonts/Caladea/Caladea-Bold.ttf:x11-fonts/crosextrafonts-caladea-ttf \
 		${LOCALBASE}/share/fonts/Carlito/Carlito-Bold.ttf:x11-fonts/crosextrafonts-carlito-ttf \
 		${LOCALBASE}/share/fonts/dejavu/DejaVuSans.ttf:x11-fonts/dejavu \
 		${LOCALBASE}/share/fonts/twemoji-color-font-ttf/TwitterColorEmoji-SVGinOT.ttf:x11-fonts/twemoji-color-font-ttf \
@@ -120,6 +117,16 @@ DISTFILES+=	zxcvbn-c-2.6.tar.gz:src
 NOT_FOR_ARCHS=		armv6 armv7
 NOT_FOR_ARCHS_REASON=	Unsupported host_cpu
 
+FLAVORS=	default nox11
+FLAVOR?=	${FLAVORS:[1]}
+default_CONFLICTS_INSTALL=	libreoffice-nox11
+default_LIB_DEPENDS=	libepoxy.so:graphics/libepoxy \
+			libxcb-icccm.so:x11/xcb-util-wm
+default_RUN_DEPENDS=	xdg-open:devel/xdg-utils
+nox11_PKGNAMESUFFIX=	-nox11
+nox11_CONFLICTS_INSTALL=	libreoffice
+nox11_DESCR=	${.CURDIR}/pkg-descr-nox11
+
 .if defined(PRERELEASE)
 MASTER_SITES+=	https://dev-builds.libreoffice.org/pre-releases/src/
 .endif
@@ -130,13 +137,22 @@ SHEBANG_GLOB=	*.py
 
 GNU_CONFIGURE=	yes
 GNU_CONFIGURE_MANPREFIX=${PREFIX}/share
-USES=		autoreconf:build bison compiler:c++20-lang cpe desktop-file-utils \
-		gettext gl gmake gnome jpeg ldap localbase:ldflags perl5 pkgconfig \
-		python shebangfix shared-mime-info sqlite ssl tar:xz xorg
-USE_GL=		gl glew glu
+USES=		autoreconf:build bison compiler:c++20-lang cpe gettext gmake \
+		gnome jpeg ldap localbase:ldflags perl5 pkgconfig python \
+		shebangfix sqlite ssl tar:xz
 USE_GNOME=	cairo glib20 libxml2 libxslt
 USE_PERL5=	build
+
+.if ${FLAVOR} == default
+USES+=		desktop-file-utils gl shared-mime-info xorg
+USE_GL=		gl glew glu
 USE_XORG=	ice sm x11 xaw xcb xext xinerama xrandr xrender
+.else
+# Headless build: no X11, Wayland or OpenGL.  The "headless" VCL plugin
+# renders with cairo in memory, for command-line conversions
+# (soffice --headless --convert-to ...).
+COMMENT=	Full integrated office productivity suite (without GUI)
+.endif
 
 USES+=		elfctl
 ELF_FEATURES=	+wxneeded:instdir/program/soffice.bin
@@ -144,6 +160,9 @@ ELF_FEATURES=	+wxneeded:instdir/program/soffice.bin
 OPTIONS_DEFINE=	COINMP CUPS DOCS GNOME GTK3 GTK4 JAVA KF6 LTO MMEDIA PDFIUM PGSQL QT6 MARIADB SDK TEST WEBDAV
 OPTIONS_DEFAULT=	CUPS DOCS GTK3 JAVA MMEDIA PDFIUM QT6
 #OPTIONS_EXCLUDE=	GTK4
+.if ${FLAVOR} == nox11
+OPTIONS_EXCLUDE=	GNOME GTK3 GTK4 KF6 MMEDIA QT6
+.endif
 
 COINMP_DESC=	Enable CoinMP (deprecated) math solver
 GTK4_DESC=	GTK+ 4 GUI toolkit support (experimental)
@@ -344,8 +363,13 @@ PIE_UNSAFE=	yes
 
 .include <bsd.port.pre.mk>
 
-.if ${ARCH} == powerpc || ${ARCH} == powerpcspe || ${ARCH} == powerpc64
+.if ${ARCH} == powerpc || ${ARCH} == powerpcspe || ${ARCH} == powerpc64 || \
+    ${FLAVOR} == nox11
 CONFIGURE_ARGS+=	--disable-skia
+.endif
+
+.if ${FLAVOR} == nox11
+CONFIGURE_ARGS+=	--disable-gui
 .endif
 
 .if ${PORT_OPTIONS:MGTK3} && ${PORT_OPTIONS:MKF5}
@@ -393,7 +417,9 @@ post-install:
 	${FIND} -s bin lib -not -type d >> ${TMPPLIST}
 .for subdir in applications bash-completion icons man metainfo mime
 	@cd ${STAGEDIR}${PREFIX} && \
-	${FIND} -s share/${subdir} -not -type d >> ${TMPPLIST}
+	if [ -d share/${subdir} ]; then \
+	    ${FIND} -s share/${subdir} -not -type d >> ${TMPPLIST}; \
+	fi
 .endfor
 
 post-install-SDK-on:

@@ -1,0 +1,9 @@
+LibreOffice is the free power-packed Open Source personal productivity suite for
+Windows, Macintosh and Linux, that gives you six feature-rich applications for
+all your document production and data processing needs: Writer, Calc, Impress,
+Draw, Math and Base.
+
+This flavor is built without any graphical user interface (no X11, Wayland or
+OpenGL), for headless use on servers, such as document conversion:
+
+  soffice --headless --convert-to pdf --outdir <dir> <file>
